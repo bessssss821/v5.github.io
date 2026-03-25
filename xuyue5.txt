@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>纪律股岗位分布表</title>
+    <style>
+        body { font-family: sans-serif; padding: 20px; background: #f0f2f5; }
+        .day-section { background: white; margin-bottom: 20px; padding: 15px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .day-title { font-weight: bold; color: #1890ff; border-bottom: 2px solid #1890ff; padding-bottom: 5px; margin-bottom: 10px; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background: #fafafa; width: 30%; }
+        .type-tag { font-size: 12px; background: #eee; padding: 2px 6px; border-radius: 4px; margin-right: 5px; color: #666; }
+        .editable { min-height: 20px; outline: none; }
+        #cycle-bar { padding: 10px; color: white; border-radius: 5px; margin-bottom: 15px; font-weight: bold; text-align: center; }
+        .btn-group { margin-bottom: 20px; display: flex; gap: 10px; flex-wrap: wrap; }
+        button { padding: 8px 15px; cursor: pointer; border: none; border-radius: 4px; background: #1890ff; color: white; }
+        button:hover { opacity: 0.8; }
+        .btn-reset { background: #ff4d4f; }
+        .btn-copy { background: #52c41a; }
+    </style>
+</head>
+<body>
+
+<div id="cycle-bar">加载中...</div>
+
+<div class="btn-group">
+    <button onclick="nextCycle()">下一周期</button>
+    <button onclick="jumpToCycle()">跳转轮数</button>
+    <button onclick="manageLeave()">请假管理</button>
+    <button class="btn-copy" onclick="copyToWhatsApp()">复制到 WhatsApp</button>
+    <button class="btn-reset" onclick="resetAll()">重置数据</button>
+</div>
+
+<div id="date-range" style="display:none">当前周期</div>
+<div id="main-content"></div>
+
+<script>
+// --- 模拟配置数据（请确保这部分与你之前的 config 结构一致） ---
+const config = {
+    name: "纪律股排班",
+    color: "#1890ff",
+    mon: { b1: 1, b2: 2 }, // 仅作示例
+    tue: { b1: 3, b2: 4 }
+};
+
+// 模拟岗位数据
+const stations = [
+    { name: "大门口", type: "校门", isExtra: false },
+    { name: "教学楼", type: "巡逻", isExtra: false },
+    { name: "食堂", type: "定点", isExtra: false }
+];
+
+let curIdx = parseInt(localStorage.getItem('v15_idx')) || 0;
+let leaveList = JSON.parse(localStorage.getItem('v15_leave')) || [];
+
+// 模拟自动分配算法 (请确保你的原 autoAssign 函数逻辑正确)
+function autoAssign(teamNum, mode) {
+    // 这里简单返回示例，实际会调用你的 autoAssign 逻辑
+    return {
+        "大门口": [`第${teamNum}队成员A`],
+        "教学楼": [`第${teamNum}队成员B`],
+        "食堂": [`第${teamNum}队成员C`]
+    };
+}
+
+function checkConflicts() { /* 冲突检查逻辑 */ }
+
+function render() {
+    document.getElementById('cycle-bar').innerText = `${config.name} (轮数: ${curIdx + 1})`;
+    document.getElementById('cycle-bar').style.background = config.color;
+
+    // --- 核心：队伍轮转逻辑 ---
+    // 逻辑：第一次(curIdx=0)按 1,2,3,4 分配；第二次(curIdx=1)按 2,3,4,1 分配，以此类推
+    const getTeam = (baseOffset) => ((baseOffset + curIdx) % 4) + 1;
+
+    const layouts = [
+        { label: "一三五 一休", t: getTeam(0), m: 'all', day: 'mon' }, // 0->1队, 1->2队...
+        { label: "一三五 二休", t: getTeam(1), m: 'all', day: 'mon' }, // 0->2队, 1->3队...
+        { label: "二四 一休",   t: getTeam(2), m: 'all', day: 'tue' }, // 0->3队, 1->4队...
+        { label: "二四 二休",   t: getTeam(3), m: 'all', day: 'tue' }  // 0->4队, 1->1队...
+    ];
+
+    let html = '';
+    layouts.forEach(l => {
+        const assigned = autoAssign(l.t, l.m);
+        const displayStations = stations.filter(s => !s.isExtra);
+        let rows = '';
+        displayStations.forEach(st => {
+            if (!assigned.hasOwnProperty(st.name)) return;
+            const names = (assigned[st.name] || ["-"]).join(", ");
+            rows += `<tr><th><span class="type-tag">${st.type}</span>${st.name}</th><td><div class="editable" contenteditable="true" data-day="${l.day}" onblur="checkConflicts()">${names}</div></td></tr>`;
+        });
+        html += `<div class="day-section"><div class="day-title">${l.label} (第${l.t}队)</div><table>${rows}</table></div>`;
+    });
+    document.getElementById('main-content').innerHTML = html;
+    checkConflicts();
+}
+
+// --- 交互功能函数 ---
+function nextCycle() {
+    if(confirm("确定切换到下一周期？")) {
+        curIdx++; 
+        localStorage.setItem('v15_idx', curIdx);
+        render(); 
+        window.scrollTo(0,0);
+    }
+}
+
+function jumpToCycle() {
+    let target = prompt("请输入要跳转到的轮数 (1-100):", curIdx + 1);
+    if(target && !isNaN(target)) {
+        curIdx = parseInt(target) - 1;
+        if(curIdx < 0) curIdx = 0;
+        localStorage.setItem('v15_idx', curIdx);
+        render();
+        window.scrollTo(0,0);
+    }
+}
+
+function manageLeave() {
+    let input = prompt("请输入请假名单:", leaveList.join(" "));
+    if(input !== null) {
+        leaveList = input.split(/\s+/).filter(n => n.length > 0);
+        localStorage.setItem('v15_leave', JSON.stringify(leaveList));
+        render();
+    }
+}
+
+function resetAll() {
+    if(confirm("确定重置？历史岗位次数将被清空。")) {
+        localStorage.clear(); 
+        location.reload();
+    }
+}
+
+function copyToWhatsApp() {
+    let dateStr = document.getElementById('date-range').innerText;
+    let text = `📅 *纪律股岗位分布表 (${dateStr})*\n\n`;
+    document.querySelectorAll('.day-section').forEach(s => {
+        text += `📌 *${s.querySelector('.day-title').innerText}*\n`;
+        s.querySelectorAll('tr').forEach(r => {
+            const editableDiv = r.querySelector('.editable');
+            if(!editableDiv) return;
+            const rawNames = editableDiv.innerText;
+            if(rawNames !== "-" && rawNames.trim() !== "") {
+                const cleanNames = rawNames.replace(/\(队长\)|（新）|（旧）|\(.*?\)|（.*?）/g, "").trim();
+                const posName = r.querySelector('th').innerText.replace(/^\d\s*/, '').trim(); 
+                text += `• ${posName}: ${cleanNames}\n`;
+            }
+        });
+        text += `\n`;
+    });
+    navigator.clipboard.writeText(text.trim()).then(() => alert("✅ 已复制！"));
+}
+
+// 初始化渲染
+render();
+</script>
+</body>
+</html>
